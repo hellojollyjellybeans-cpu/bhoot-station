@@ -1,106 +1,158 @@
-name: Build APK
-on: [push, workflow_dispatch]
-jobs:
-  apk:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: Project banao
-        run: |
-          mkdir -p app/src/main/java/com/bhootstation/studio app/src/main/assets
-          cp index.html app/src/main/assets/index.html
-          cat > settings.gradle <<'EOF'
-          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
-          dependencyResolutionManagement { repositories { google(); mavenCentral() } }
-          rootProject.name = "BhootStation"
-          include ':app'
-          EOF
-          cat > build.gradle <<'EOF'
-          plugins { id 'com.android.application' version '8.5.2' apply false }
-          EOF
-          cat > app/build.gradle <<'EOF'
-          plugins { id 'com.android.application' }
-          android {
-              namespace 'com.bhootstation.studio'
-              compileSdk 34
-              defaultConfig {
-                  applicationId 'com.bhootstation.studio'
-                  minSdk 24
-                  targetSdk 34
-                  versionCode 1
-                  versionName '1.0'
-              }
-          }
-          EOF
-          cat > app/src/main/AndroidManifest.xml <<'EOF'
-          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-            <application android:label="Bhoot Station" android:theme="@android:style/Theme.Black.NoTitleBar">
-              <activity android:name=".MainActivity" android:exported="true"
-                  android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden">
-                <intent-filter>
-                  <action android:name="android.intent.action.MAIN"/>
-                  <category android:name="android.intent.category.LAUNCHER"/>
-                </intent-filter>
-              </activity>
-            </application>
-          </manifest>
-          EOF
-          cat > app/src/main/java/com/bhootstation/studio/MainActivity.java <<'EOF'
-          package com.bhootstation.studio;
-
-          import android.app.Activity;
-          import android.content.Intent;
-          import android.net.Uri;
-          import android.os.Bundle;
-          import android.webkit.ValueCallback;
-          import android.webkit.WebChromeClient;
-          import android.webkit.WebView;
-
-          public class MainActivity extends Activity {
-              private ValueCallback<Uri[]> pick;
-
-              @Override
-              protected void onCreate(Bundle state) {
-                  super.onCreate(state);
-                  WebView web = new WebView(this);
-                  web.getSettings().setJavaScriptEnabled(true);
-                  web.getSettings().setDomStorageEnabled(true);
-                  web.setWebChromeClient(new WebChromeClient() {
-                      @Override
-                      public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> cb, FileChooserParams params) {
-                          if (pick != null) pick.onReceiveValue(null);
-                          pick = cb;
-                          try {
-                              startActivityForResult(params.createIntent(), 1);
-                          } catch (Exception e) {
-                              pick = null;
-                              return false;
-                          }
-                          return true;
-                      }
-                  });
-                  setContentView(web);
-                  web.loadUrl("file:///android_asset/index.html");
-              }
-
-              @Override
-              protected void onActivityResult(int request, int result, Intent data) {
-                  if (request == 1 && pick != null) {
-                      pick.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(result, data));
-                      pick = null;
-                  }
-              }
-          }
-          EOF
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
-      - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.7'
-      - run: gradle assembleDebug --no-daemon
-      - uses: actions/upload-artifact@v4
-        with:
-          name: BhootStation-APK
-          path: app/build/outputs/apk/debug/app-debug.apk
+<!doctype html><html lang="hi"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Bhoot Station Animation Studio</title>
+<meta name="claude:search" content="A 2D horror animation studio for phones. Play a nine-scene ghost train story, drag characters to animate them, and make new stories.">
+<style>
+:root{color-scheme:dark;--bg:#14202b;--card:#203040;--ink:#e8eef2;--lamp:#f2b84b;box-sizing:border-box;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px system-ui,sans-serif}
+main{max-width:720px;margin:auto;padding:12px}
+h1{font:700 22px Georgia,serif;color:var(--lamp);margin:4px 0 10px}
+canvas{width:100%;display:block;background:#000;touch-action:none;border-radius:4px}
+.row{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
+button,select,input{font:inherit;color:var(--ink);background:var(--card);border:1px solid #47607a;border-radius:6px;padding:10px;flex:1;min-width:80px}
+button.on{background:var(--lamp);color:#14202b}
+input[type=range]{padding:0}
+p{font-size:14px;line-height:1.5}
+</style></head><body><main>
+<h1>Bhoot Station</h1>
+<canvas id="c" width="640" height="360"></canvas>
+<div class="row"><button id="play">▶ Poori film</button><button id="one">Ye scene</button><button id="stop">Stop</button></div>
+<div class="row"><button id="vid">🎬 Video banao</button></div>
+<p id="vmsg" role="status"></p>
+<div class="row"><select id="sc" aria-label="Scene"></select><input id="cap" aria-label="Caption" placeholder="Scene ka text"></div>
+<p>Manual animation: object chuniye, “Start” par use kheench kar rakhiye, phir “End” par doosri jagah rakhiye.</p>
+<div class="row"><select id="obj" aria-label="Object"><option value="a">Aarav</option><option value="t">Tara</option><option value="g">Bhoot</option><option value="r">Train</option></select>
+<button id="k0" class="on">Start</button><button id="k1">End</button></div>
+<div class="row"><select id="act" aria-label="Action"><option value="idle">Khada</option><option value="walk">Chalna</option><option value="run">Daudna</option><option value="talk">Baat / lip sync</option><option value="scream">Cheekhna</option></select>
+<label style="flex:2">Size <input id="size" type="range" min="0.4" max="2" step="0.1"></label></div>
+<div class="row"><button id="vis">Dikhao / chhupao</button><button id="reset">Sab reset</button></div>
+<h1 style="margin-top:20px">Apna character</h1>
+<div class="row"><select id="who" aria-label="Kiski jagah"><option value="a">Aarav ki jagah</option><option value="t">Tara ki jagah</option><option value="g">Bhoot ki jagah</option></select><button id="del">Photo hatao</button></div>
+<div class="row"><input id="file" type="file" accept="image/*" aria-label="Apni photo chuniye"></div>
+<p><label><input id="bg" type="checkbox" checked style="flex:none;min-width:0"> Saada (ek rang ka) background hatao</label></p>
+<p id="msg" role="status">Poore shareer wali PNG photo sabse achhi lagti hai.</p>
+<h1 style="margin-top:20px">Story maker</h1>
+<div class="row"><input id="h1" value="Aarav" aria-label="Hero"><input id="h2" value="Tara" aria-label="Heroine"><input id="pl" value="station" aria-label="Jagah"></div>
+<div class="row"><button id="make">Nayi kahani banao</button></div>
+</main><script>
+const $=id=>document.getElementById(id),C=$('c'),x=C.getContext('2d');
+const KEY='bhoot1';let OUT,DEST,rec=null,S,names,cur=0,k=0,playing=0,all=0,t0=0,AC,nodes=[],last=-1;
+const O=(px,py,act,on)=>({p:[[px,py],[px,py]],s:1,act,on});
+function scene(type,text,dur){
+const o={a:O(180,290,'idle',0),t:O(250,290,'idle',0),g:O(470,180,'idle',0),r:O(700,230,'idle',0)};
+const show=(...n)=>n.forEach(i=>o[i].on=1);
+if(!['station','train','pass','gone'].includes(type))show('a','t');
+if(type=='walk'){o.a.act=o.t.act='walk';o.a.p=[[40,290],[280,290]];o.t.p=[[110,290],[350,290]]}
+if(type=='train'){show('r');o.r.s=.5;o.r.p=[[660,190],[420,200]]}
+if(type=='pass'){show('r','a','t');o.r.s=1.4;o.r.p=[[720,260],[-800,260]]}
+if(type=='ghost'){show('g','r');o.r.p=[[320,240],[320,240]];o.g.p=[[370,190],[370,190]];o.a.p=[[90,310],[90,310]];o.t.p=[[160,310],[160,310]]}
+if(type=='scream'){o.t.act='scream';o.t.s=1.7;o.t.p=[[360,350],[360,350]]}
+if(type=='gone'){show('g','a','t')}
+return{type,text,dur,o}}
+const types=['station','walk','dark','train','pass','ghost','scream','gone','end'],dur=[4,5,3,5,4,5,3,4,5];
+function story(a,b,p,alt){names=[a,b];
+const v=[[`Sunsaan ${p}... sirf hawa ki awaaz.`,`Aadhi raat. ${p} par ghana kohra.`],[`${a} aur ${b} dheere-dheere chalte hain.`,`${a}: "${b}, koi hamare peeche hai."`],['Achanak saari light band!','Lamp jhapka... aur andhera.'],['Door se ek train aati dikhi.','Band line par train? Kaise?'],['Train saamne se guzarti hai.','Train rukti nahi, cheekhti hui nikal jaati hai.'],['Khidki mein... do chamakti aankhen!',`Khidki se koi ${b} ko ghoor raha hai.`],[`${b} zor se cheekhti hai!`,`${b}: "${a}! Wo mujhe dekh raha hai!"`],['Bhoot dhuen mein gayab.','Sirf dhuan bacha.'],['Kya wo sach mein chala gaya?',`${a} ne mudkar dekha... ${b} ki aankhen chamak rahi thi.`]];
+S=types.map((ty,i)=>scene(ty,v[i][alt?Math.random()*2|0:0],dur[i]))}
+function save(){try{localStorage[KEY]=JSON.stringify({S,names})}catch(e){}}
+function load(){try{const d=JSON.parse(localStorage[KEY]);S=d.S;names=d.names;if(!S)throw 0}catch(e){story('Aarav','Tara','station')}}
+const R=(c,a,b,w,h)=>{x.fillStyle=c;x.fillRect(a,b,w,h)},E=(c,a,b,rx,ry)=>{x.fillStyle=c;x.beginPath();x.ellipse(a,b,rx,ry,0,0,7);x.fill()};
+function line(a,b,c,d,col,w){x.strokeStyle=col;x.lineWidth=w;x.lineCap='round';x.beginPath();x.moveTo(a,b);x.lineTo(c,d);x.stroke()}
+const IM={};
+function setImg(w,src){const i=new Image();i.onload=()=>IM[w]=i;i.src=src}
+for(const w of['a','t','g'])try{const d=localStorage['bhootimg_'+w];if(d)setImg(w,d)}catch(e){}
+function sprite(i,h,y){const w=h*i.width/i.height;x.drawImage(i,-w/2,y,w,h)}
+function cut(c){const g=c.getContext('2d'),w=c.width,h=c.height,d=g.getImageData(0,0,w,h),a=d.data,ref=[a[0],a[1],a[2]],seen=new Uint8Array(w*h),q=[];
+for(let i=0;i<w;i++)q.push(i,(h-1)*w+i);for(let j=0;j<h;j++)q.push(j*w,j*w+w-1);
+while(q.length){const n=q.pop();if(seen[n])continue;seen[n]=1;const p=n*4;if(a[p+3]&&Math.abs(a[p]-ref[0])+Math.abs(a[p+1]-ref[1])+Math.abs(a[p+2]-ref[2])>60)continue;a[p+3]=0;
+if(n%w)q.push(n-1);if(n%w<w-1)q.push(n+1);if(n>=w)q.push(n-w);if(n<w*(h-1))q.push(n+w)}g.putImageData(d,0,0)}
+function upload(file){const w=$('who').value,url=URL.createObjectURL(file),i=new Image();
+i.onerror=()=>$('msg').textContent='Ye photo nahi khuli. PNG ya JPG chuniye.';
+i.onload=()=>{const r=Math.min(1,360/Math.max(i.width,i.height)),c=document.createElement('canvas');c.width=Math.max(1,Math.round(i.width*r));c.height=Math.max(1,Math.round(i.height*r));
+c.getContext('2d').drawImage(i,0,0,c.width,c.height);if($('bg').checked)cut(c);const d=c.toDataURL();setImg(w,d);URL.revokeObjectURL(url);
+try{localStorage['bhootimg_'+w]=d;$('msg').textContent='Character lag gaya aur save ho gaya.'}catch(e){$('msg').textContent='Character lag gaya, par is browser mein save nahi hua.'}};i.src=url}
+function person(px,py,s,act,col,name,t,girl,scared,img){
+x.save();x.translate(px,py);x.scale(s,s);
+if(img){const m=act=='walk'?7:act=='run'?14:0;x.translate(act=='scream'?Math.sin(t*50)*3:0,m?-Math.abs(Math.sin(t*m))*7:0);x.rotate(m?Math.sin(t*m)*.07:0);
+if(act=='talk')x.scale(1,1+Math.abs(Math.sin(t*12))*.04);sprite(img,110,-110);x.restore();x.fillStyle='#fff';x.font='12px sans-serif';x.textAlign='center';x.fillText(name,px,py+14);return}
+const sp=act=='run'?14:7,sw=act=='walk'||act=='run'?Math.sin(t*sp)*(act=='run'?18:11):0,bob=Math.abs(sw)/6;
+line(0,-35,-7-sw,0,'#111',7);line(0,-35,7+sw,0,'#111',7);
+x.translate(0,-bob);line(0,-70,0,-35,col,18);
+const up=act=='scream'?-28:12;
+line(-6,-64,-20+sw,-64+up,col,6);line(6,-64,20-sw,-64+up,col,6);
+const hx=Math.sin(t*2)*2;
+if(girl)E('#27120d',hx,-85,17,20);
+E('#e0ac82',hx,-86,13,15);E('#27120d',hx,-99,13,6);
+const big=scared||act=='scream';
+for(const d of[-5,5]){E('#fff',hx+d,-89,big?4:3,big?4:2);E('#000',hx+d,-89,1.5,1.5)}
+E('#5a1512',hx,-79,4,act=='scream'?7:act=='talk'?1+Math.abs(Math.sin(t*12))*4:1);
+x.restore();x.fillStyle='#fff';x.font='12px sans-serif';x.textAlign='center';x.fillText(name,px,py+14)}
+function train(px,py,s,t){x.save();x.translate(px,py);x.scale(s,s);
+for(let i=0;i<3;i++){const a=i*210-100;R('#3b2630',a,-85,200,100);for(let j=0;j<3;j++)R('#d9b866',a+18+j*62,-68,42,38);for(const w of[35,165])E('#080808',a+w,18,14,14)}
+E('#fff5c0',-100,-10,7,7);x.restore()}
+function ghost(px,py,s,t,al){x.save();x.globalAlpha=al;x.translate(px,py+Math.sin(t*3)*5);x.scale(s,s);
+if(IM.g){x.shadowColor='#f00';x.shadowBlur=18;sprite(IM.g,100,-60);x.restore();return}
+E('#cfe4e8',0,-18,22,24);x.beginPath();x.moveTo(-22,-18);for(let i=0;i<=6;i++)x.lineTo(-22+i*7.3,28+(i%2?12:0)+Math.sin(t*5+i)*4);x.lineTo(22,-18);x.fill();
+x.shadowColor='#f00';x.shadowBlur=18;E('#f22',-8,-22,4,5);E('#f22',8,-22,4,5);E('#000',0,-5,6,9);x.restore()}
+function draw(t){const sc=S[cur],ty=sc.type,f=Math.min(t/sc.dur,1),o=sc.o;
+const edit=!playing,u=edit?k:f;
+x.save();R('#000',0,0,640,360);
+let z=(ty=='station'||ty=='train')&&!edit?1+f*.2:1;
+x.translate(320,180);x.scale(z,z);x.translate(-320,-180);
+if(ty=='scream'&&!edit)x.translate(Math.random()*12-6,Math.random()*12-6);
+R('#0e1b2e',-20,-20,680,400);E('#e9e6c8',560,60,26,26);
+R('#1c2b3a',40,120,200,120);R('#0a1018',30,105,220,18);for(const a of[65,125,185])R('#806a35',a,150,30,36);
+R('#27313a',-20,240,680,140);R('#888',-20,262,680,3);R('#888',-20,282,680,3);
+for(let a=0;a<640;a+=34)line(a,258,a-10,288,'#4a3426',5);
+line(430,300,430,110,'#111',6);E('#f2b84b',430,108,9,9);
+const at=n=>{const p=o[n].p;return[p[0][0]+(p[1][0]-p[0][0])*u,p[0][1]+(p[1][1]-p[0][1])*u]};
+if(o.r.on)train(...at('r'),o.r.s,t);
+if(o.g.on){const al=edit?1:ty=='ghost'?Math.min(f*2,1):ty=='gone'?1-f:1;ghost(...at('g'),o.g.s,t,al);
+if(ty=='gone'&&!edit)for(let i=0;i<14;i++)E(`rgba(180,190,200,${.35*(1-f)})`,at('g')[0]+Math.sin(i*9)*60*f,at('g')[1]-i*8*f,12+30*f,12+30*f)}
+const scared=['ghost','scream'].includes(ty);
+if(o.a.on)person(...at('a'),o.a.s,o.a.act,'#2f6f8f',names[0],t,0,scared,IM.a);
+if(o.t.on)person(...at('t'),o.t.s,o.t.act,'#a33b55',names[1],t,1,scared,IM.t);
+for(let i=0;i<8;i++)E('rgba(190,205,215,.07)',(i*120+t*(12+i*3))%840-100,210+(i%3)*45,120,28);
+x.restore();
+if(!edit){if(ty=='dark')R(`rgba(0,0,0,${f>.6?.97:Math.random()>.5?.85:.1})`,0,0,640,360);
+const fade=Math.max(1-t*2,ty=='end'?(f-.5)*2:0);if(fade>0)R(`rgba(0,0,0,${fade})`,0,0,640,360)}
+R('rgba(0,0,0,.6)',0,322,640,38);x.fillStyle='#fff';x.font='18px sans-serif';x.textAlign='center';x.fillText(sc.text,320,347,620)}
+function tone(type,f1,f2,d,v,delay=0){const o=AC.createOscillator(),g=AC.createGain(),n=AC.currentTime+delay;o.type=type;o.frequency.setValueAtTime(f1,n);o.frequency.exponentialRampToValueAtTime(f2,n+d);g.gain.setValueAtTime(v,n);g.gain.exponentialRampToValueAtTime(.001,n+d);o.connect(g).connect(OUT);o.start(n);o.stop(n+d);nodes.push(o)}
+function noise(freq,v,d){const b=AC.createBuffer(1,AC.sampleRate*d,AC.sampleRate),a=b.getChannelData(0);for(let i=0;i<a.length;i++)a[i]=Math.random()*2-1;
+const s=AC.createBufferSource(),f=AC.createBiquadFilter(),g=AC.createGain();s.buffer=b;f.frequency.value=freq;g.gain.value=v;s.connect(f).connect(g).connect(OUT);s.start();nodes.push(s)}
+function hush(){nodes.forEach(n=>{try{n.stop()}catch(e){}});nodes=[]}
+function sound(){hush();const s=S[cur],d=s.dur,ty=s.type;noise(350,.12,d);
+if(ty=='walk')for(let i=0;i<d*2.2;i++)tone('square',90,40,.08,.15,i*.45);
+if(ty=='train'||ty=='pass'){noise(160,ty=='pass'?.9:.4,d);for(let i=0;i<d*3;i++)tone('square',130,60,.07,.12,i*.33);tone('sawtooth',330,300,1.2,.1)}
+if(ty=='ghost')tone('sine',700,180,d,.2);
+if(ty=='scream')tone('sawtooth',900,1600,1.4,.25);
+if(ty=='dark')tone('square',60,50,.5,.3);
+if(ty=='end'||ty=='gone'){tone('sawtooth',55,52,d,.2);tone('sine',233,220,d,.1)}}
+function loop(now){if(playing){let t=(now-t0)/1000;if(t>=S[cur].dur){if(all&&cur<S.length-1){select(cur+1);t0=now;t=0;sound()}else{playing=0;hush();t=0;if(rec){rec.done=1;rec.stop();rec=null}}}draw(t)}else{if(rec){rec.stop();rec=null;$('vmsg').textContent='Video cancel ho gaya.'}draw(now/1000%100+1)}requestAnimationFrame(loop)}
+function ui(){const o=S[cur].o[$('obj').value];$('cap').value=S[cur].text;$('act').value=o.act;$('size').value=o.s;$('act').disabled=!['a','t'].includes($('obj').value);$('k0').className=k?'':'on';$('k1').className=k?'on':''}
+function select(i){cur=i;$('sc').value=i;ui()}
+function fill(){$('sc').innerHTML=S.map((s,i)=>`<option value="${i}">Scene ${i+1}</option>`).join('');select(0)}
+function start(a){AC=AC||new(window.AudioContext||window.webkitAudioContext)();if(!OUT){OUT=AC.createGain();OUT.connect(AC.destination);DEST=AC.createMediaStreamDestination();OUT.connect(DEST)}AC.resume();all=a;if(a)select(0);playing=1;t0=performance.now();sound()}
+const obj=()=>S[cur].o[$('obj').value],edit=fn=>{playing=0;hush();fn();save();ui()};
+$('play').onclick=()=>start(1);$('one').onclick=()=>start(0);$('stop').onclick=()=>{playing=0;hush()};
+function save2(blob,ext){const name='bhoot-station.'+ext;
+if(window.Android){const f=new FileReader();f.onload=()=>Android.save(f.result.split(',').pop(),name,'video/'+ext);f.readAsDataURL(blob);$('vmsg').textContent='Video ban gaya. Save karne ki jagah chuniye.';return}
+const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;a.textContent='Video download karein';$('vmsg').replaceChildren(a);a.click()}
+$('vid').onclick=()=>{if(rec)return;try{start(1);
+const type=['video/mp4;codecs=avc1,mp4a.40.2','video/webm;codecs=vp8,opus','video/webm'].find(m=>MediaRecorder.isTypeSupported(m));
+const stream=C.captureStream(30);DEST.stream.getAudioTracks().forEach(a=>stream.addTrack(a));
+const r=new MediaRecorder(stream,{mimeType:type,videoBitsPerSecond:2500000}),parts=[];
+r.ondataavailable=e=>parts.push(e.data);r.onstop=()=>{if(r.done)save2(new Blob(parts),type.includes('mp4')?'mp4':'webm')};
+r.start(1000);rec=r;$('vmsg').textContent='Video ban raha hai (lagbhag 40 second). Screen band mat kijiye.'}catch(e){$('vmsg').textContent='Is phone ya browser mein video nahi ban paaya.'}};
+$('sc').onchange=e=>edit(()=>cur=+e.target.value);$('obj').onchange=ui;
+$('cap').oninput=e=>{S[cur].text=e.target.value;save()};
+$('k0').onclick=()=>edit(()=>k=0);$('k1').onclick=()=>edit(()=>k=1);
+$('act').onchange=e=>edit(()=>obj().act=e.target.value);$('size').oninput=e=>edit(()=>obj().s=+e.target.value);
+$('vis').onclick=()=>edit(()=>obj().on^=1);
+$('make').onclick=()=>edit(()=>{story($('h1').value,$('h2').value,$('pl').value,1);fill()});
+$('reset').onclick=()=>edit(()=>{story('Aarav','Tara','station');fill()});
+$('file').onchange=e=>{if(e.target.files[0])upload(e.target.files[0]);e.target.value=''};
+$('del').onclick=()=>{const w=$('who').value;delete IM[w];try{localStorage.removeItem('bhootimg_'+w)}catch(e){}$('msg').textContent='Photo hata di.'};
+let drag=0;function move(e){if(!drag)return;const r=C.getBoundingClientRect(),o=obj();o.on=1;o.p[k]=[(e.clientX-r.left)*640/r.width,(e.clientY-r.top)*360/r.height];save()}
+C.onpointerdown=e=>{playing=0;hush();drag=1;C.setPointerCapture(e.pointerId);move(e)};C.onpointermove=move;C.onpointerup=C.onpointercancel=()=>drag=0;
+load();fill();requestAnimationFrame(loop);
+</script></body></html>
