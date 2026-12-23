@@ -34,6 +34,8 @@ jobs:
           EOF
           cat > app/src/main/AndroidManifest.xml <<'EOF'
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+            <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+            <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>
             <application android:label="Bhoot Station" android:theme="@android:style/Theme.Black.NoTitleBar">
               <activity android:name=".MainActivity" android:exported="true"
                   android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden">
@@ -82,7 +84,17 @@ jobs:
                   WebView web = new WebView(this);
                   web.getSettings().setJavaScriptEnabled(true);
                   web.getSettings().setDomStorageEnabled(true);
+                  web.getSettings().setMediaPlaybackRequiresUserGesture(false);
                   web.setWebChromeClient(new WebChromeClient() {
+                      @Override
+                      public void onPermissionRequest(android.webkit.PermissionRequest r) {
+                          if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                              r.grant(r.getResources());
+                          } else {
+                              r.deny();
+                              requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO}, 3);
+                          }
+                      }
                       @Override
                       public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> cb, FileChooserParams params) {
                           if (pick != null) pick.onReceiveValue(null);
